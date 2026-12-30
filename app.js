@@ -2,10 +2,15 @@
   const WORDS = window.YDS_WORDS || [];
   const STORAGE_KEY = 'yds_doomscroll_seen_counts_v1';
   const WORD_MAP = new Map(WORDS.map((w) => [w.id, w]));
+  const LOOKAHEAD = 4;
+
   const feed = document.getElementById('feed');
   const cue = document.getElementById('cue');
   let totalCount = 0;
   let activeSlide = null;
+  let freshQueue = [];
+  let slidesUntilReview = randomReviewGap();
+  const recentWordIds = [];
 
   function loadCounts() {
     try {
@@ -27,10 +32,15 @@
     }
   }
 
+  function randomReviewGap() {
+    return 2 + Math.floor(Math.random() * 4); // every 2–5 fresh words
+  }
+
   function modeForCount(count) {
     if (count <= 1) return 'learn';
     if (count === 2) return 'synonym';
-    return 'write';
+    if (count === 3) return 'write';
+    return Math.random() < 0.5 ? 'synonym' : 'write';
   }
 
   function shuffle(arr) {
@@ -258,6 +268,72 @@
     slide.querySelector('.word').addEventListener('click', () => speak(w.word));
   }
 
+  function refillFreshQueue() {
+    const unseen = shuffle(WORDS.filter((w) => !seenCounts[w.id]));
+    const seen = shuffle(WORDS.filter((w) => seenCounts[w.id]));
+    freshQueue = unseen.length > 0 ? unseen : seen;
+  }
+
+  function pickReviewWord() {
+    const blocked = new Set(recentWordIds.slice(-4));
+    const candidates = WORDS.filter((w) => (seenCounts[w.id] || 0) >= 1 && !blocked.has(w.id));
+    if (candidates.length === 0) return null;
+
+    // Weight words seen 1–2 times higher so they progress smoothly through synonym -> write recall
+    const weighted = [];
+    candidates.forEach((w) => {
+      const c = seenCounts[w.id] || 1;
+      const weight = c === 1 ? 4 : c === 2 ? 3 : 1;
+      for (let i = 0; i < weight; i += 1) weighted.push(w);
+    });
+    return weighted[Math.floor(Math.random() * weighted.length)];
+  }
+
+  function pickNextWord() {
+    if (slidesUntilReview <= 0) {
+      const reviewWord = pickReviewWord();
+      if (reviewWord) {
+        slidesUntilReview = randomReviewGap();
+        return reviewWord;
+      }
+    }
+
+    if (freshQueue.length === 0) refillFreshQueue();
+    const blocked = new Set(recentWordIds.slice(-3));
+    let idx = freshQueue.findIndex((w) => !blocked.has(w.id));
+    if (idx === -1) idx = 0;
+    const [picked] = freshQueue.splice(idx, 1);
+    slidesUntilReview -= 1;
+    return picked;
+  }
+
+  function appendNextSlide() {
+    const w = pickNextWord();
+    if (!w) return;
+
+    recentWordIds.push(w.id);
+    if (recentWordIds.length > 12) recentWordIds.shift();
+
+    const slide = document.createElement('section');
+    slide.className = 'slide';
+    slide.dataset.wordId = w.id;
+
+    const prevCount = seenCounts[w.id] || 0;
+    const mode = modeForCount(prevCount + 1);
+    const existing = prevCount ? String(prevCount) : '';
+
+    renderSlideContent(slide, w, mode, existing);
+    observer.observe(slide);
+    feed.appendChild(slide);
+    totalCount += 1;
+  }
+
+  function ensureLookahead(currentIndex) {
+    while (totalCount - 1 - currentIndex < LOOKAHEAD) {
+      appendNextSlide();
+    }
+  }
+
   const observer = new IntersectionObserver(
     (entries) => {
       entries.forEach((entry) => {
@@ -272,47 +348,36 @@
 
         const count = seenCounts[id];
         const neededMode = modeForCount(count);
-        if (activeSlide.dataset.mode !== neededMode) {
+        if (count <= 3 && activeSlide.dataset.mode !== neededMode) {
+          renderSlideContent(activeSlide, w, neededMode, String(count));
+        } else if (count >= 4 && activeSlide.dataset.mode === 'learn') {
           renderSlideContent(activeSlide, w, neededMode, String(count));
         } else {
           const countEl = activeSlide.querySelector('.seen-count');
           if (countEl) countEl.textContent = String(count);
         }
 
-        // Pre-prepare any waiting slides of this word for its next view so Turkish never flashes
+        const currentIdx = Array.prototype.indexOf.call(feed.children, activeSlide);
+        ensureLookahead(currentIdx);
+
+        // Pre-prepare any upcoming waiting slides of this word for its next view
         const nextMode = modeForCount(count + 1);
-        feed.querySelectorAll(`.slide[data-word-id="${id}"]`).forEach((other) => {
-          if (other !== activeSlide && other.dataset.mode !== nextMode) {
+        for (let i = currentIdx + 1; i < feed.children.length; i += 1) {
+          const other = feed.children[i];
+          if (other.dataset.wordId === id && other.dataset.mode !== nextMode) {
             renderSlideContent(other, w, nextMode, '');
           }
-        });
+        }
       });
     },
     { root: feed, threshold: 0.7 }
   );
 
-  function appendWave() {
-    const frag = document.createDocumentFragment();
-    shuffle(WORDS).forEach((w) => {
-      const slide = document.createElement('section');
-      slide.className = 'slide';
-      slide.dataset.wordId = w.id;
-      const prevCount = seenCounts[w.id] || 0;
-      const mode = modeForCount(prevCount + 1);
-      const existing = prevCount ? String(prevCount) : '';
-      renderSlideContent(slide, w, mode, existing);
-      observer.observe(slide);
-      frag.appendChild(slide);
-      totalCount += 1;
-    });
-    feed.appendChild(frag);
-  }
-
   feed.addEventListener('scroll', () => {
     const h = feed.clientHeight || 1;
     const idx = Math.round(feed.scrollTop / h);
     if (idx > 0) cue.classList.add('hidden');
-    if (totalCount - idx <= 6) appendWave();
+    ensureLookahead(idx);
   });
 
   document.addEventListener('keydown', (e) => {
@@ -321,6 +386,7 @@
     const idx = Math.round(feed.scrollTop / h);
     if (e.key === 'ArrowDown' || e.key === 'j' || e.key === ' ') {
       e.preventDefault();
+      ensureLookahead(idx + 1);
       feed.children[Math.min(totalCount - 1, idx + 1)]?.scrollIntoView({ behavior: 'smooth' });
     } else if (e.key === 'ArrowUp' || e.key === 'k') {
       e.preventDefault();
@@ -328,5 +394,5 @@
     }
   });
 
-  appendWave();
+  ensureLookahead(0);
 })();
