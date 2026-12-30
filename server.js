@@ -37,5 +37,5 @@ const server = http.createServer((req, res) => {
 });
 
 server.listen(PORT, HOST, () => {
-  console.log(`YDS Akış çalışıyor: http://localhost:${PORT}`);
+  console.log(`YDS Doomscroll çalışıyor: http://localhost:${PORT}`);
 });

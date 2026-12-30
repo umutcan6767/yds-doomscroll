@@ -1,8 +1,8 @@
-# YDS Akış
+# YDS Doomscroll
 
 Üst seviye **YDS / YÖKDİL (C1–C2)** kelimeleri için dikkat dağıtmayan, yalnızca dikey kaydırma (doomscrolling) odaklı web uygulaması.
 
-**Canlı site:** https://umutcan6767.github.io/yds-akis/
+**Canlı site:** https://umutcan6767.github.io/yds-doomscroll/
 
 ## Özellikler
 

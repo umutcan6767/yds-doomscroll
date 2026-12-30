@@ -1,5 +1,5 @@
 {
-  "name": "yds-akis",
+  "name": "yds-doomscroll",
   "version": "1.0.0",
   "description": "Üst seviye YDS (C1-C2) kelimeleri için dikey kaydırmalı (doomscrolling) kelime öğrenme uygulaması",
   "private": true,
