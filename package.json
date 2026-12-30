@@ -1,0 +1,12 @@
+{
+  "name": "yds-akis",
+  "version": "1.0.0",
+  "description": "Üst seviye YDS (C1-C2) kelimeleri için dikey kaydırmalı (doomscrolling) kelime öğrenme uygulaması",
+  "private": true,
+  "scripts": {
+    "start": "node server.js"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  }
+}
