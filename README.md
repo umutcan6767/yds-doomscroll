@@ -2,6 +2,8 @@
 
 Üst seviye **YDS / YÖKDİL (C1–C2)** kelimeleri için dikkat dağıtmayan, yalnızca dikey kaydırma (doomscrolling) odaklı web uygulaması.
 
+**Canlı site:** https://umutcan6767.github.io/yds-akis/
+
 ## Özellikler
 
 - **Sadece kaydır:** Üst menü, filtre veya buton kalabalığı olmadan tam ekran dikey snap-scroll akışı.
@@ -10,12 +12,10 @@
 - **Sesli telaffuz:** Kelimenin üstüne dokunarak İngilizce telaffuzunu dinleme.
 - **Klavye desteği:** `↓` / `↑` / `J` / `K` / `Space` ile hızlı geçiş.
 
-## Çalıştırma
+## Yerelde Çalıştırma
 
 Node.js (v20+) ile ek paket kurmadan doğrudan çalışır:
 
 ```bash
 npm start
 ```
-
-Uygulama varsayılan olarak `PORT` (yoksa `8080`) portunda başlar.
