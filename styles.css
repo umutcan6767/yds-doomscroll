@@ -56,12 +56,21 @@ body {
 }
 
 .meta {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
   margin: 0 0 18px;
   font-family: var(--font-mono);
   font-size: 0.74rem;
   letter-spacing: 0.1em;
   text-transform: uppercase;
   color: var(--muted);
+}
+
+.seen-count {
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0;
 }
 
 .word {

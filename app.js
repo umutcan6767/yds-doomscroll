@@ -1,8 +1,30 @@
 (() => {
   const WORDS = window.YDS_WORDS || [];
+  const STORAGE_KEY = 'yds_doomscroll_seen_counts_v1';
   const feed = document.getElementById('feed');
   const cue = document.getElementById('cue');
   let totalCount = 0;
+  let activeSlide = null;
+
+  function loadCounts() {
+    try {
+      const raw = localStorage.getItem(STORAGE_KEY);
+      const parsed = raw ? JSON.parse(raw) : {};
+      return parsed && typeof parsed === 'object' ? parsed : {};
+    } catch {
+      return {};
+    }
+  }
+
+  const seenCounts = loadCounts();
+
+  function saveCounts() {
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(seenCounts));
+    } catch {
+      // Ignore when storage is unavailable
+    }
+  }
 
   function shuffle(arr) {
     const copy = arr.slice();
@@ -42,14 +64,35 @@
     }
   }
 
+  const observer = new IntersectionObserver(
+    (entries) => {
+      entries.forEach((entry) => {
+        if (!entry.isIntersecting || entry.target === activeSlide) return;
+        activeSlide = entry.target;
+        const id = activeSlide.dataset.wordId;
+        if (!id) return;
+        seenCounts[id] = (seenCounts[id] || 0) + 1;
+        saveCounts();
+        const countEl = activeSlide.querySelector('.seen-count');
+        if (countEl) countEl.textContent = String(seenCounts[id]);
+      });
+    },
+    { root: feed, threshold: 0.7 }
+  );
+
   function appendWave() {
     const frag = document.createDocumentFragment();
     shuffle(WORDS).forEach((w) => {
       const slide = document.createElement('section');
       slide.className = 'slide';
+      slide.dataset.wordId = w.id;
+      const existing = seenCounts[w.id] ? String(seenCounts[w.id]) : '';
       slide.innerHTML = `
         <article class="entry">
-          <p class="meta">${escapeHtml(w.level)} · ${escapeHtml(w.pos)}</p>
+          <div class="meta">
+            <span>${escapeHtml(w.level)} · ${escapeHtml(w.pos)}</span>
+            <span class="seen-count">${existing}</span>
+          </div>
           <h1 class="word" title="Telaffuz için dokun">${escapeHtml(w.word)}</h1>
           <p class="meaning">${escapeHtml(w.tr)}</p>
           <p class="example">${highlight(w.example, w.word)}</p>
@@ -58,6 +101,7 @@
         </article>
       `;
       slide.querySelector('.word').addEventListener('click', () => speak(w.word));
+      observer.observe(slide);
       frag.appendChild(slide);
       totalCount += 1;
     });
