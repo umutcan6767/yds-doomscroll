@@ -4,13 +4,22 @@
   const WORD_MAP = new Map(WORDS.map((w) => [w.id, w]));
   const LOOKAHEAD = 4;
 
+  const pager = document.getElementById('pager');
   const feed = document.getElementById('feed');
+  const quizFeed = document.getElementById('quizFeed');
   const cue = document.getElementById('cue');
-  let totalCount = 0;
-  let activeSlide = null;
+
+  let mainTotal = 0;
+  let quizTotal = 0;
+  let activeMainSlide = null;
+  let activeQuizSlide = null;
+  let currentQuizVisibleSlide = null;
+  let onQuizPane = false;
+
   let freshQueue = [];
   let slidesUntilReview = randomReviewGap();
-  const recentWordIds = [];
+  const recentMainIds = [];
+  const recentQuizIds = [];
 
   function loadCounts() {
     try {
@@ -32,8 +41,12 @@
     }
   }
 
+  function isQuizPaneActive() {
+    return pager.scrollLeft > (pager.clientWidth || window.innerWidth) * 0.5;
+  }
+
   function randomReviewGap() {
-    return 2 + Math.floor(Math.random() * 4); // every 2–5 fresh words
+    return 2 + Math.floor(Math.random() * 4);
   }
 
   function modeForCount(count) {
@@ -41,6 +54,13 @@
     if (count === 2) return 'synonym';
     if (count === 3) return 'write';
     return Math.random() < 0.5 ? 'synonym' : 'write';
+  }
+
+  function randomQuizMode() {
+    const r = Math.random();
+    if (r < 0.4) return 'synonym';
+    if (r < 0.75) return 'cloze';
+    return 'write';
   }
 
   function shuffle(arr) {
@@ -60,13 +80,21 @@
       .replace(/"/g, '&quot;');
   }
 
-  function highlight(sentence, word) {
+  function matchPattern(word) {
     const root = word.split(' ')[0].replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
     const stem = root.length > 5 ? root.slice(0, -1) : root;
-    return escapeHtml(sentence).replace(
-      new RegExp(`\\b(${stem}[a-zA-Z-]*)`, 'i'),
-      '<span class="hl">$1</span>'
-    );
+    return new RegExp(`\\b(${stem}[a-zA-Z-]*)`, 'i');
+  }
+
+  function highlight(sentence, word) {
+    return escapeHtml(sentence).replace(matchPattern(word), '<span class="hl">$1</span>');
+  }
+
+  function blankSentence(sentence, word) {
+    const escaped = escapeHtml(sentence);
+    const re = matchPattern(word);
+    if (!re.test(escaped)) return null;
+    return escaped.replace(re, '<span class="cloze-blank" data-blank>___</span>');
   }
 
   function speak(word) {
@@ -167,10 +195,70 @@
     };
   }
 
-  function renderSlideContent(slide, w, mode, countText) {
-    slide.dataset.mode = mode;
+  function buildClozeChoices(target) {
+    const samePos = shuffle(WORDS.filter((w) => w.id !== target.id && w.pos === target.pos));
+    const otherPos = shuffle(WORDS.filter((w) => w.id !== target.id && w.pos !== target.pos));
+    const distractors = [...samePos, ...otherPos].slice(0, 3).map((w) => w.word);
+    return {
+      correct: target.word,
+      options: shuffle([target.word, ...distractors]),
+    };
+  }
 
-    if (mode === 'synonym') {
+  function renderSlideContent(slide, w, mode, countText) {
+    const blanked = mode === 'cloze' ? blankSentence(w.example, w.word) : null;
+    const actualMode = mode === 'cloze' && !blanked ? 'synonym' : mode;
+    slide.dataset.mode = actualMode;
+
+    if (actualMode === 'cloze') {
+      const { correct, options } = buildClozeChoices(w);
+      slide.innerHTML = `
+        <article class="entry">
+          <div class="meta">
+            <span>${escapeHtml(w.level)} · ${escapeHtml(w.pos)}</span>
+            <span class="seen-count">${escapeHtml(countText)}</span>
+          </div>
+          <p class="cloze-prompt">${blanked}</p>
+          <div class="choices">
+            ${options
+              .map(
+                (opt) =>
+                  `<button class="choice-btn" type="button" data-choice="${escapeHtml(opt)}">${escapeHtml(opt)}</button>`
+              )
+              .join('')}
+          </div>
+          <div class="reveal-block" aria-live="polite">
+            <p class="meaning">${escapeHtml(w.tr)}</p>
+            <p class="example-tr">${escapeHtml(w.exampleTr)}</p>
+            <p class="synonyms">${escapeHtml((w.synonyms || []).slice(0, 3).join(' · '))}</p>
+          </div>
+        </article>
+      `;
+
+      let answered = false;
+      slide.querySelector('.choices').addEventListener('click', (e) => {
+        const btn = e.target.closest('.choice-btn');
+        if (!btn || answered) return;
+        answered = true;
+        const picked = btn.dataset.choice;
+
+        slide.querySelectorAll('.choice-btn').forEach((b) => {
+          b.disabled = true;
+          if (b.dataset.choice === correct) {
+            b.classList.add('is-correct');
+          } else if (b.dataset.choice === picked) {
+            b.classList.add('is-wrong');
+          }
+        });
+
+        const blankEl = slide.querySelector('[data-blank]');
+        if (blankEl) blankEl.textContent = correct;
+        slide.querySelector('.reveal-block')?.classList.add('shown');
+      });
+      return;
+    }
+
+    if (actualMode === 'synonym') {
       const { correct, options } = buildSynonymChoices(w);
       slide.innerHTML = `
         <article class="entry">
@@ -213,7 +301,7 @@
 
         slide.querySelector('.reveal-block')?.classList.add('shown');
       });
-    } else if (mode === 'write') {
+    } else if (actualMode === 'write') {
       slide.innerHTML = `
         <article class="entry">
           <div class="meta">
@@ -265,9 +353,10 @@
       `;
     }
 
-    slide.querySelector('.word').addEventListener('click', () => speak(w.word));
+    slide.querySelector('.word')?.addEventListener('click', () => speak(w.word));
   }
 
+  /* ---------- Main Feed Logic ---------- */
   function refillFreshQueue() {
     const unseen = shuffle(WORDS.filter((w) => !seenCounts[w.id]));
     const seen = shuffle(WORDS.filter((w) => seenCounts[w.id]));
@@ -275,11 +364,10 @@
   }
 
   function pickReviewWord() {
-    const blocked = new Set(recentWordIds.slice(-4));
+    const blocked = new Set(recentMainIds.slice(-4));
     const candidates = WORDS.filter((w) => (seenCounts[w.id] || 0) >= 1 && !blocked.has(w.id));
     if (candidates.length === 0) return null;
 
-    // Weight words seen 1–2 times higher so they progress smoothly through synonym -> write recall
     const weighted = [];
     candidates.forEach((w) => {
       const c = seenCounts[w.id] || 1;
@@ -289,7 +377,7 @@
     return weighted[Math.floor(Math.random() * weighted.length)];
   }
 
-  function pickNextWord() {
+  function pickNextMainWord() {
     if (slidesUntilReview <= 0) {
       const reviewWord = pickReviewWord();
       if (reviewWord) {
@@ -299,7 +387,7 @@
     }
 
     if (freshQueue.length === 0) refillFreshQueue();
-    const blocked = new Set(recentWordIds.slice(-3));
+    const blocked = new Set(recentMainIds.slice(-3));
     let idx = freshQueue.findIndex((w) => !blocked.has(w.id));
     if (idx === -1) idx = 0;
     const [picked] = freshQueue.splice(idx, 1);
@@ -307,12 +395,12 @@
     return picked;
   }
 
-  function appendNextSlide() {
-    const w = pickNextWord();
+  function appendNextMainSlide() {
+    const w = pickNextMainWord();
     if (!w) return;
 
-    recentWordIds.push(w.id);
-    if (recentWordIds.length > 12) recentWordIds.shift();
+    recentMainIds.push(w.id);
+    if (recentMainIds.length > 12) recentMainIds.shift();
 
     const slide = document.createElement('section');
     slide.className = 'slide';
@@ -323,23 +411,23 @@
     const existing = prevCount ? String(prevCount) : '';
 
     renderSlideContent(slide, w, mode, existing);
-    observer.observe(slide);
+    mainObserver.observe(slide);
     feed.appendChild(slide);
-    totalCount += 1;
+    mainTotal += 1;
   }
 
-  function ensureLookahead(currentIndex) {
-    while (totalCount - 1 - currentIndex < LOOKAHEAD) {
-      appendNextSlide();
+  function ensureMainLookahead(currentIndex) {
+    while (mainTotal - 1 - currentIndex < LOOKAHEAD) {
+      appendNextMainSlide();
     }
   }
 
-  const observer = new IntersectionObserver(
+  const mainObserver = new IntersectionObserver(
     (entries) => {
       entries.forEach((entry) => {
-        if (!entry.isIntersecting || entry.target === activeSlide) return;
-        activeSlide = entry.target;
-        const id = activeSlide.dataset.wordId;
+        if (!entry.isIntersecting || isQuizPaneActive() || entry.target === activeMainSlide) return;
+        activeMainSlide = entry.target;
+        const id = activeMainSlide.dataset.wordId;
         const w = WORD_MAP.get(id);
         if (!id || !w) return;
 
@@ -348,19 +436,18 @@
 
         const count = seenCounts[id];
         const neededMode = modeForCount(count);
-        if (count <= 3 && activeSlide.dataset.mode !== neededMode) {
-          renderSlideContent(activeSlide, w, neededMode, String(count));
-        } else if (count >= 4 && activeSlide.dataset.mode === 'learn') {
-          renderSlideContent(activeSlide, w, neededMode, String(count));
+        if (count <= 3 && activeMainSlide.dataset.mode !== neededMode) {
+          renderSlideContent(activeMainSlide, w, neededMode, String(count));
+        } else if (count >= 4 && activeMainSlide.dataset.mode === 'learn') {
+          renderSlideContent(activeMainSlide, w, neededMode, String(count));
         } else {
-          const countEl = activeSlide.querySelector('.seen-count');
+          const countEl = activeMainSlide.querySelector('.seen-count');
           if (countEl) countEl.textContent = String(count);
         }
 
-        const currentIdx = Array.prototype.indexOf.call(feed.children, activeSlide);
-        ensureLookahead(currentIdx);
+        const currentIdx = Array.prototype.indexOf.call(feed.children, activeMainSlide);
+        ensureMainLookahead(currentIdx);
 
-        // Pre-prepare any upcoming waiting slides of this word for its next view
         const nextMode = modeForCount(count + 1);
         for (let i = currentIdx + 1; i < feed.children.length; i += 1) {
           const other = feed.children[i];
@@ -373,26 +460,134 @@
     { root: feed, threshold: 0.7 }
   );
 
+  /* ---------- Swipe-Left Quiz-Only Feed Logic ---------- */
+  function pickNextQuizWord() {
+    const blocked = new Set(recentQuizIds.slice(-4));
+    const seenPool = WORDS.filter((w) => (seenCounts[w.id] || 0) >= 1 && !blocked.has(w.id));
+    const allPool = WORDS.filter((w) => !blocked.has(w.id));
+
+    // Strongly favor words the user has already encountered, blending in the full deck seamlessly
+    const useSeen = seenPool.length >= 2 && Math.random() < 0.75;
+    const pool = useSeen ? seenPool : allPool.length > 0 ? allPool : WORDS;
+    return pool[Math.floor(Math.random() * pool.length)];
+  }
+
+  function appendNextQuizSlide() {
+    const w = pickNextQuizWord();
+    if (!w) return;
+
+    recentQuizIds.push(w.id);
+    if (recentQuizIds.length > 12) recentQuizIds.shift();
+
+    const slide = document.createElement('section');
+    slide.className = 'slide';
+    slide.dataset.wordId = w.id;
+
+    const prevCount = seenCounts[w.id] || 0;
+    const existing = prevCount ? String(prevCount) : '';
+
+    renderSlideContent(slide, w, randomQuizMode(), existing);
+    quizObserver.observe(slide);
+    quizFeed.appendChild(slide);
+    quizTotal += 1;
+  }
+
+  function ensureQuizLookahead(currentIndex) {
+    while (quizTotal - 1 - currentIndex < LOOKAHEAD) {
+      appendNextQuizSlide();
+    }
+  }
+
+  function recordQuizSlideView(slide) {
+    if (!slide || slide === activeQuizSlide) return;
+    activeQuizSlide = slide;
+    const id = slide.dataset.wordId;
+    if (!id) return;
+
+    seenCounts[id] = (seenCounts[id] || 0) + 1;
+    saveCounts();
+
+    const countEl = slide.querySelector('.seen-count');
+    if (countEl) countEl.textContent = String(seenCounts[id]);
+
+    const curIdx = Array.prototype.indexOf.call(quizFeed.children, slide);
+    ensureQuizLookahead(curIdx);
+  }
+
+  const quizObserver = new IntersectionObserver(
+    (entries) => {
+      entries.forEach((entry) => {
+        if (!entry.isIntersecting) return;
+        currentQuizVisibleSlide = entry.target;
+        if (!isQuizPaneActive()) return;
+        recordQuizSlideView(entry.target);
+      });
+    },
+    { root: quizFeed, threshold: 0.7 }
+  );
+
+  /* ---------- Scroll & Keyboard Wiring ---------- */
   feed.addEventListener('scroll', () => {
     const h = feed.clientHeight || 1;
     const idx = Math.round(feed.scrollTop / h);
     if (idx > 0) cue.classList.add('hidden');
-    ensureLookahead(idx);
+    ensureMainLookahead(idx);
+  });
+
+  quizFeed.addEventListener('scroll', () => {
+    const h = quizFeed.clientHeight || 1;
+    const idx = Math.round(quizFeed.scrollTop / h);
+    ensureQuizLookahead(idx);
+  });
+
+  pager.addEventListener('scroll', () => {
+    if (pager.scrollLeft > 12) {
+      cue.classList.add('hidden');
+      if (quizTotal === 0) ensureQuizLookahead(0);
+    }
+
+    const nowQuiz = isQuizPaneActive();
+    if (nowQuiz && !onQuizPane) {
+      onQuizPane = true;
+      ensureQuizLookahead(0);
+      const h = quizFeed.clientHeight || 1;
+      const idx = Math.round(quizFeed.scrollTop / h);
+      recordQuizSlideView(currentQuizVisibleSlide || quizFeed.children[idx]);
+    } else if (!nowQuiz && onQuizPane) {
+      onQuizPane = false;
+    }
   });
 
   document.addEventListener('keydown', (e) => {
     if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA')) return;
-    const h = feed.clientHeight || 1;
-    const idx = Math.round(feed.scrollTop / h);
+
+    if (e.key === 'ArrowRight' || e.key === 'l') {
+      e.preventDefault();
+      if (quizTotal === 0) ensureQuizLookahead(0);
+      pager.scrollTo({ left: pager.clientWidth, behavior: 'smooth' });
+      return;
+    }
+    if (e.key === 'ArrowLeft' || e.key === 'h') {
+      e.preventDefault();
+      pager.scrollTo({ left: 0, behavior: 'smooth' });
+      return;
+    }
+
+    const activePane = isQuizPaneActive() ? quizFeed : feed;
+    const h = activePane.clientHeight || 1;
+    const idx = Math.round(activePane.scrollTop / h);
+
     if (e.key === 'ArrowDown' || e.key === 'j' || e.key === ' ') {
       e.preventDefault();
-      ensureLookahead(idx + 1);
-      feed.children[Math.min(totalCount - 1, idx + 1)]?.scrollIntoView({ behavior: 'smooth' });
+      if (activePane === quizFeed) ensureQuizLookahead(idx + 1);
+      else ensureMainLookahead(idx + 1);
+      activePane.children[Math.min(activePane.children.length - 1, idx + 1)]?.scrollIntoView({ behavior: 'smooth' });
     } else if (e.key === 'ArrowUp' || e.key === 'k') {
       e.preventDefault();
-      feed.children[Math.max(0, idx - 1)]?.scrollIntoView({ behavior: 'smooth' });
+      activePane.children[Math.max(0, idx - 1)]?.scrollIntoView({ behavior: 'smooth' });
     }
   });
 
-  ensureLookahead(0);
+  ensureMainLookahead(0);
+  appendNextQuizSlide(); // Pre-warm 1st quiz slide so right edge is never blank mid-swipe
 })();

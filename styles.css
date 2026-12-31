@@ -32,16 +32,38 @@ body {
   -webkit-font-smoothing: antialiased;
 }
 
-.feed {
+/* Horizontal Instagram-like Pager */
+.pager {
+  display: flex;
+  width: 100vw;
   height: 100dvh;
-  width: 100%;
+  overflow-x: scroll;
+  overflow-y: hidden;
+  scroll-snap-type: x mandatory;
+  scroll-behavior: smooth;
+  scrollbar-width: none;
+  overscroll-behavior-x: contain;
+}
+
+.pager::-webkit-scrollbar {
+  display: none;
+}
+
+.pane {
+  flex: 0 0 100vw;
+  width: 100vw;
+  height: 100dvh;
+  scroll-snap-align: start;
+  scroll-snap-stop: always;
   overflow-y: scroll;
+  overflow-x: hidden;
   scroll-snap-type: y mandatory;
   scroll-behavior: smooth;
   scrollbar-width: none;
+  overscroll-behavior-y: contain;
 }
 
-.feed::-webkit-scrollbar {
+.pane::-webkit-scrollbar {
   display: none;
 }
 
@@ -112,6 +134,23 @@ body {
   font-weight: 600;
 }
 
+.cloze-prompt {
+  margin: 0 0 28px;
+  font-family: var(--font-serif);
+  font-size: clamp(1.32rem, 4.2vw, 1.72rem);
+  line-height: 1.45;
+  color: var(--text);
+}
+
+.cloze-blank {
+  display: inline-block;
+  min-width: 78px;
+  border-bottom: 2px solid var(--accent);
+  color: var(--accent);
+  text-align: center;
+  padding: 0 4px;
+}
+
 .example-tr {
   margin: 0 0 32px;
   font-size: 0.9rem;
@@ -127,7 +166,7 @@ body {
   opacity: 0.78;
 }
 
-/* 2nd View: Synonym Choices */
+/* Synonym & Cloze Choices */
 .quiz-example {
   margin: 0 0 26px;
 }
@@ -175,7 +214,7 @@ body {
   color: #f3b1ae;
 }
 
-/* 3rd+ View: Write Turkish Meaning */
+/* Write Turkish Meaning */
 .write-form {
   display: flex;
   align-items: center;
